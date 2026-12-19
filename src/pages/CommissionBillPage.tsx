@@ -60,6 +60,7 @@ export const CommissionBillPage: React.FC<CommissionBillPageProps> = ({
 
   const [bills, setBills] = useState<CommissionBill[]>([]);
   const [advices, setAdvices] = useState<LoadingAdvice[]>([]);
+  const [usedAdviceIds, setUsedAdviceIds] = useState<Set<string>>(new Set());
 
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -76,17 +77,21 @@ export const CommissionBillPage: React.FC<CommissionBillPageProps> = ({
   const loadData = async () => {
     try {
       const supabase = getSupabaseClient();
-      const [cbRes, laRes, seqRes] = await Promise.all([
+      const [cbRes, usedRes, laRes, seqRes] = await Promise.all([
         supabase
           .from('commission_bills')
           .select('*')
           .order('bill_no', { ascending: false })
           .limit(50),
         supabase
+          .from('commission_bills')
+          .select('loading_advice_id')
+          .not('loading_advice_id', 'is', null),
+        supabase
           .from('loading_advices')
           .select('*')
           .order('advice_no', { ascending: false })
-          .limit(100),
+          .limit(200),
         supabase.rpc('peek_next_numbers'),
       ]);
 
@@ -95,6 +100,13 @@ export const CommissionBillPage: React.FC<CommissionBillPageProps> = ({
 
       setBills((cbRes.data ?? []) as CommissionBill[]);
       setAdvices((laRes.data ?? []) as LoadingAdvice[]);
+      setUsedAdviceIds(
+        new Set(
+          (usedRes.data ?? [])
+            .map((r) => r.loading_advice_id as string | null)
+            .filter((id): id is string => Boolean(id))
+        )
+      );
 
       if (seqRes.data && Array.isArray(seqRes.data) && seqRes.data[0]) {
         setNextNo(Number(seqRes.data[0].next_bill_no));
@@ -325,13 +337,19 @@ export const CommissionBillPage: React.FC<CommissionBillPageProps> = ({
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-base bg-white"
           >
             <option value="">-- Select Loading Advice to Auto-fill --</option>
-            {advices.map((a) => (
-              <option key={a.id} value={a.id}>
-                Memo #{a.advice_no} | {a.advice_date} | {a.vehicle_no} |{' '}
-                {a.ms_name} ({a.from_location} → {a.to_location}) ₹
-                {formatINR(a.total)}
-              </option>
-            ))}
+            {advices
+              .filter(
+                (a) =>
+                  !usedAdviceIds.has(a.id) ||
+                  (editingId !== null && a.id === form.loading_advice_id)
+              )
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  Memo #{a.advice_no} | {a.advice_date} | {a.vehicle_no} |{' '}
+                  {a.ms_name} ({a.from_location} → {a.to_location}) ₹
+                  {formatINR(a.total)}
+                </option>
+              ))}
           </select>
         </div>
 
