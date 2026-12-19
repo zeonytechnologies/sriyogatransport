@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { getSupabaseClient } from './supabase';
 import type { BackupReadResult, BackupSaveResult } from '../types/electron';
 
@@ -13,6 +14,35 @@ export const BACKUP_TABLES = [
 ] as const;
 
 const PAGE_SIZE = 1000;
+const LOCAL_BACKUP_KEY = 'sri_yoga_last_backup_at';
+
+export function getBrowserLastBackupAt(): string | null {
+  try {
+    return localStorage.getItem(LOCAL_BACKUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function formatDateTimeTag(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(
+    date.getSeconds()
+  )}`;
+}
+
+function triggerBrowserDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 async function fetchAllRowsPaginated(
   table: string
@@ -61,10 +91,6 @@ async function fetchAllRowsPaginated(
 export async function runFullBackup(
   onProgress?: (message: string) => void
 ): Promise<BackupSaveResult> {
-  if (!window.electronAPI) {
-    throw new Error('Desktop backup API is only available inside the Electron app.');
-  }
-
   const tables: Record<string, Record<string, unknown>[]> = {};
   const expectedCounts: Record<string, number> = {};
 
@@ -75,10 +101,61 @@ export async function runFullBackup(
     expectedCounts[table] = exactCount;
   }
 
-  onProgress?.('Writing JSON & Excel files and verifying row counts...');
-  const result = await window.electronAPI.saveBackup({ tables, expectedCounts });
+  let result: BackupSaveResult;
 
-  // Also record last_backup_at in Supabase settings if user is admin (best-effort)
+  if (window.electronAPI) {
+    onProgress?.('Writing JSON & Excel files and verifying row counts...');
+    result = await window.electronAPI.saveBackup({ tables, expectedCounts });
+  } else {
+    // Web / other device fallback: download verified JSON bundle + Excel workbook
+    onProgress?.('Preparing verified JSON & Excel download...');
+    const now = new Date();
+    const tag = formatDateTimeTag(now);
+    const timestamp = now.toISOString();
+
+    const wb = XLSX.utils.book_new();
+    for (const [tableName, rows] of Object.entries(tables)) {
+      const ws = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{}]);
+      XLSX.utils.book_append_sheet(wb, ws, tableName.slice(0, 31));
+    }
+    const xlsxBytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const xlsxName = `SriYogaBackup_${tag}.xlsx`;
+    triggerBrowserDownload(
+      new Blob([xlsxBytes], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+      xlsxName
+    );
+
+    const jsonBundle = {
+      app: 'Sri Yoga Transport',
+      createdAt: timestamp,
+      counts: expectedCounts,
+      tables,
+    };
+    const jsonName = `SriYogaBackup_${tag}.json`;
+    triggerBrowserDownload(
+      new Blob([JSON.stringify(jsonBundle, null, 2)], {
+        type: 'application/json',
+      }),
+      jsonName
+    );
+
+    try {
+      localStorage.setItem(LOCAL_BACKUP_KEY, timestamp);
+    } catch {
+      // ignore storage quota errors
+    }
+
+    result = {
+      folderPath: `Downloads (${xlsxName} + ${jsonName})`,
+      xlsxPath: xlsxName,
+      timestamp,
+      counts: expectedCounts,
+    };
+  }
+
+  // Record last_backup_at in Supabase settings if user is admin (best-effort)
   try {
     const supabase = getSupabaseClient();
     await supabase
@@ -86,10 +163,28 @@ export async function runFullBackup(
       .update({ last_backup_at: result.timestamp })
       .eq('id', 1);
   } catch {
-    // Staff users don't have update permission on settings; laptop local backup-meta.json is authoritative
+    // Staff users don't have update permission on settings
   }
 
   return result;
+}
+
+export function parseBackupJsonFile(rawText: string): BackupReadResult {
+  const parsed = JSON.parse(rawText);
+  if (parsed && typeof parsed === 'object' && parsed.tables) {
+    const counts: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed.tables)) {
+      if (Array.isArray(v)) counts[k] = v.length;
+    }
+    return {
+      folderPath: 'Uploaded JSON Backup',
+      tables: parsed.tables as Record<string, Record<string, unknown>[]>,
+      counts,
+    };
+  }
+  throw new Error(
+    'Invalid backup JSON file. Expected a SriYogaBackup_*.json file.'
+  );
 }
 
 export async function restoreFromBackup(
@@ -99,7 +194,6 @@ export async function restoreFromBackup(
   const supabase = getSupabaseClient();
   const restoredCounts: Record<string, number> = {};
 
-  // Restore in dependency order
   const orderedTables = [
     'settings',
     'parties',
@@ -119,7 +213,6 @@ export async function restoreFromBackup(
 
     onProgress?.(`Restoring ${table} (${rows.length} rows)...`);
 
-    // Upsert in chunks of 500
     for (let i = 0; i < rows.length; i += 500) {
       const chunk = rows.slice(i, i + 500);
       const { error } = await supabase

@@ -20,6 +20,7 @@ import {
 import { BrandLogo } from './components/BrandLogo';
 import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase';
 import { isBackupOverdue } from './lib/calculations';
+import { getBrowserLastBackupAt } from './lib/backup';
 import { OfflineBanner } from './components/OfflineBanner';
 import { WeeklyBackupModal } from './components/WeeklyBackupModal';
 import {
@@ -144,6 +145,10 @@ export const App: React.FC = () => {
       const meta = await window.electronAPI.getLastBackup();
       setLastBackupAt(meta.lastBackupAt);
       setBackupRequired(isBackupOverdue(meta.lastBackupAt, 7));
+    } else {
+      const browserLast = getBrowserLastBackupAt();
+      setLastBackupAt(browserLast);
+      setBackupRequired(isBackupOverdue(browserLast, 7));
     }
 
     setAuthChecked(true);

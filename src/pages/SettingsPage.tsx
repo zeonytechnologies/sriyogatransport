@@ -6,9 +6,16 @@ import {
   CheckCircle2,
   AlertCircle,
   Shield,
+  Monitor,
+  Globe,
+  Upload,
 } from 'lucide-react';
 import { getSupabaseClient } from '../lib/supabase';
-import { restoreFromBackup, runFullBackup } from '../lib/backup';
+import {
+  parseBackupJsonFile,
+  restoreFromBackup,
+  runFullBackup,
+} from '../lib/backup';
 import type { Profile, Settings, UserRole } from '../types/database';
 import type { BackupSaveResult } from '../types/electron';
 
@@ -44,6 +51,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const isDesktop = Boolean(window.electronAPI);
 
   useEffect(() => {
     if (settings) {
@@ -126,8 +135,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const handleRestore = async () => {
     if (role !== 'admin') return;
+
     if (!window.electronAPI) {
-      setErrorMsg('Restore is only available in the Electron desktop app.');
+      // Web / other device: open file picker for SriYogaBackup_*.json
+      fileInputRef.current?.click();
       return;
     }
 
@@ -148,6 +159,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setBusy(true);
       await restoreFromBackup(picked, (m) => setStatusMsg(m));
       setStatusMsg('Database restored successfully from backup!');
+      onSettingsUpdated();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Restore failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBrowserRestoreFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || role !== 'admin') return;
+
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const text = await file.text();
+      const parsed = parseBackupJsonFile(text);
+      const summary = Object.entries(parsed.counts)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(', ');
+      const ok = window.confirm(
+        `Restore backup from "${file.name}"?\n\nRow counts: ${summary}\n\nThis will upsert all records into Supabase. Continue?`
+      );
+      if (!ok) return;
+
+      setBusy(true);
+      await restoreFromBackup(parsed, (m) => setStatusMsg(m));
+      setStatusMsg(`Database restored successfully from ${file.name}!`);
       onSettingsUpdated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Restore failed');
@@ -186,23 +228,48 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
       {/* Backup & Restore */}
       <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-4">
-        <h2 className="text-xl font-bold text-navy-900">
-          Backup &amp; Restore
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-bold text-navy-900">
+            Backup &amp; Restore
+          </h2>
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-navy-50 text-navy-900 border border-navy-200">
+            {isDesktop ? (
+              <>
+                <Monitor className="w-3.5 h-3.5" />
+                Windows Desktop App (Auto-saves to Documents\SriYogaBackups)
+              </>
+            ) : (
+              <>
+                <Globe className="w-3.5 h-3.5" />
+                Web Browser Mode (Downloads JSON + Excel to Downloads)
+              </>
+            )}
+          </span>
+        </div>
+
         <p className="text-base text-slate-600">
-          Last backup on this laptop:{' '}
+          Last backup on this device:{' '}
           <strong>
             {lastBackupAt
               ? new Date(lastBackupAt).toLocaleString('en-IN')
               : 'Never'}
           </strong>
         </p>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleBrowserRestoreFile}
+          className="hidden"
+        />
+
         <div className="flex flex-wrap gap-4">
           <button
             type="button"
             disabled={busy}
             onClick={handleManualBackup}
-            className="bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white font-bold px-6 py-3 rounded-lg flex items-center gap-2 text-base"
+            className="bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white font-bold px-6 py-3 rounded-lg flex items-center gap-2 text-base shadow-sm"
           >
             <HardDriveDownload className="w-5 h-5" />
             Backup Now (JSON + Excel)
@@ -213,12 +280,52 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               type="button"
               disabled={busy}
               onClick={handleRestore}
-              className="bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold px-6 py-3 rounded-lg flex items-center gap-2 text-base"
+              className="bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold px-6 py-3 rounded-lg flex items-center gap-2 text-base shadow-sm"
             >
-              <RotateCcw className="w-5 h-5" />
-              Admin Restore from Folder
+              {isDesktop ? (
+                <RotateCcw className="w-5 h-5" />
+              ) : (
+                <Upload className="w-5 h-5" />
+              )}
+              {isDesktop
+                ? 'Admin Restore from Folder'
+                : 'Admin Restore from JSON File'}
             </button>
           )}
+        </div>
+
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-sm text-slate-700 space-y-1.5">
+          <div className="font-bold text-navy-950">
+            Desktop App &amp; Multi-Device Setup Guide (Admin)
+          </div>
+          <div>
+            1. <strong>On Windows Desktop App:</strong> Backups save
+            automatically to{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border">
+              Documents\SriYogaBackups\&lt;date_time&gt;\
+            </code>{' '}
+            (both JSON and Excel).
+          </div>
+          <div>
+            2. <strong>On Other Laptops / Web Browser:</strong> Clicking{' '}
+            <strong>Backup Now</strong> downloads{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border">
+              SriYogaBackup_&lt;date_time&gt;.xlsx
+            </code>{' '}
+            and{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border">
+              SriYogaBackup_&lt;date_time&gt;.json
+            </code>{' '}
+            to your Downloads folder.
+          </div>
+          <div>
+            3. <strong>Install Desktop App on a New PC:</strong> Run{' '}
+            <code className="bg-white px-1.5 py-0.5 rounded border">
+              Sri Yoga Transport Setup 1.0.0.exe
+            </code>{' '}
+            (built via <code className="bg-white px-1 py-0.5 rounded border">npm run build</code>{' '}
+            into <code className="bg-white px-1 py-0.5 rounded border">release\</code>).
+          </div>
         </div>
       </div>
 
