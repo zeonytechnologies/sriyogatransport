@@ -8,13 +8,19 @@ import {
   Filter,
   RotateCcw,
   Search,
+  RefreshCw,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { getSupabaseClient, isNetworkError } from '../lib/supabase';
 import { formatINR } from '../lib/calculations';
-import { DonutChart, HorizontalBarChart } from '../components/AnalyticsCharts';
+import {
+  DonutChart,
+  HorizontalBarChart,
+  TrendBarChart,
+  type TrendPoint,
+} from '../components/AnalyticsCharts';
 import type {
   CommissionBill,
   LoadingAdvice,
@@ -47,41 +53,72 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
   const [payMode, setPayMode] = useState<'all' | PaymentMode>('all');
 
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = async () => {
+    setRefreshing(true);
+    try {
+      const supabase = getSupabaseClient();
+      const [laRes, cbRes, pRes] = await Promise.all([
+        supabase
+          .from('loading_advices')
+          .select('*')
+          .order('advice_date', { ascending: false }),
+        supabase
+          .from('commission_bills')
+          .select('*')
+          .order('bill_date', { ascending: false }),
+        supabase
+          .from('payments')
+          .select('*')
+          .order('payment_date', { ascending: false }),
+      ]);
+
+      if (laRes.error) throw laRes.error;
+      if (cbRes.error) throw cbRes.error;
+      if (pRes.error) throw pRes.error;
+
+      onNetworkError(null);
+      setAdvices((laRes.data ?? []) as LoadingAdvice[]);
+      setBills((cbRes.data ?? []) as CommissionBill[]);
+      setPayments((pRes.data ?? []) as Payment[]);
+      setLastUpdated(new Date());
+    } catch (err) {
+      if (isNetworkError(err)) {
+        onNetworkError('Unable to load reports — internet may be down');
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const supabase = getSupabaseClient();
-        const [laRes, cbRes, pRes] = await Promise.all([
-          supabase
-            .from('loading_advices')
-            .select('*')
-            .order('advice_date', { ascending: false }),
-          supabase
-            .from('commission_bills')
-            .select('*')
-            .order('bill_date', { ascending: false }),
-          supabase
-            .from('payments')
-            .select('*')
-            .order('payment_date', { ascending: false }),
-        ]);
+    loadData();
 
-        if (laRes.error) throw laRes.error;
-        if (cbRes.error) throw cbRes.error;
-        if (pRes.error) throw pRes.error;
+    const supabase = getSupabaseClient();
+    const channel = supabase
+      .channel('reports-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'loading_advices' },
+        () => loadData()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'commission_bills' },
+        () => loadData()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'payments' },
+        () => loadData()
+      )
+      .subscribe();
 
-        onNetworkError(null);
-        setAdvices((laRes.data ?? []) as LoadingAdvice[]);
-        setBills((cbRes.data ?? []) as CommissionBill[]);
-        setPayments((pRes.data ?? []) as Payment[]);
-      } catch (err) {
-        if (isNetworkError(err)) {
-          onNetworkError('Unable to load reports — internet may be down');
-        }
-      }
+    return () => {
+      supabase.removeChannel(channel);
     };
-    load();
   }, []);
 
   const applyDatePreset = (preset: 'today' | 'week' | 'month' | 'all') => {
@@ -327,6 +364,33 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
     return Array.from(map.values()).sort((x, y) => y.totalHire - x.totalHire);
   }, [filteredAdvices, filteredBills, payments]);
 
+  // Daily trend aggregation (Hire + Commission per day)
+  const trendPoints: TrendPoint[] = useMemo(() => {
+    const map = new Map<string, TrendPoint>();
+    for (const a of filteredAdvices) {
+      const cur = map.get(a.advice_date) ?? {
+        date: a.advice_date,
+        hire: 0,
+        commission: 0,
+        trips: 0,
+      };
+      cur.hire += Number(a.total || 0);
+      cur.trips += 1;
+      map.set(a.advice_date, cur);
+    }
+    for (const b of filteredBills) {
+      const cur = map.get(b.bill_date) ?? {
+        date: b.bill_date,
+        hire: 0,
+        commission: 0,
+        trips: 0,
+      };
+      cur.commission += Number(b.total_commission || 0);
+      map.set(b.bill_date, cur);
+    }
+    return Array.from(map.values()).sort((x, y) => x.date.localeCompare(y.date));
+  }, [filteredAdvices, filteredBills]);
+
   // Overall KPIs
   const summary = useMemo(() => {
     const totalTrips = filteredAdvices.length;
@@ -518,9 +582,26 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
       {/* Top Filter Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 font-bold text-navy-900">
-            <Filter className="w-4 h-4" />
-            <span>Analytics Filters</span>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 font-bold text-navy-900">
+              <Filter className="w-4 h-4" />
+              <span>Analytics Filters</span>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              Live ({lastUpdated.toLocaleTimeString('en-IN')})
+            </span>
+            <button
+              type="button"
+              onClick={loadData}
+              disabled={refreshing}
+              className="text-xs font-bold text-navy-700 hover:text-navy-950 flex items-center gap-1"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
+              />
+              Refresh
+            </button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(
@@ -704,8 +785,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
       {/* Visual Pie / Donut Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <DonutChart
-          title="Company Money (Received vs Pending)"
-          subtitle="Green = Money Came In • Red = Still to Collect"
+          title="Company Collections"
+          subtitle="Received vs Pending from M/s parties"
           centerLabel="Collected"
           centerValue={`${
             summary.totalRecCompany + summary.totalPendingCompany > 0
@@ -731,8 +812,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
         />
 
         <DonutChart
-          title="Lorry Payments (Paid vs Pending)"
-          subtitle="Orange = Paid to Driver • Red = Balance Pending"
+          title="Lorry Settlements"
+          subtitle="Paid vs Pending to lorry owners"
           centerLabel="Paid"
           centerValue={`${
             summary.totalPaidLorry + summary.totalPendingLorry > 0
@@ -758,8 +839,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
         />
 
         <DonutChart
-          title="Payment Mode (Cash vs Bank/UPI)"
-          subtitle="Navy = Cash • Blue = UPI / Bank Transfer"
+          title="Payment Mode Split"
+          subtitle="Cash vs UPI / Bank Transfer"
           centerLabel="Total"
           centerValue={`₹${formatINR(summary.cashTotal + summary.digitalTotal)}`}
           slices={[
@@ -776,6 +857,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
           ]}
         />
       </div>
+
+      {/* Daily Trend Column Chart */}
+      <TrendBarChart
+        title="Daily Lorry Hire & Commission Trend"
+        subtitle="Hover over any day to inspect trips, lorry hire, and commission"
+        points={trendPoints}
+      />
 
       {/* Visual Bar Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
