@@ -14,6 +14,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { getSupabaseClient, isNetworkError } from '../lib/supabase';
 import { formatINR } from '../lib/calculations';
+import { DonutChart, HorizontalBarChart } from '../components/AnalyticsCharts';
 import type {
   CommissionBill,
   LoadingAdvice,
@@ -340,9 +341,17 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
     const totalPaidLorry = filteredPayments
       .filter((p) => p.direction === 'to_lorry')
       .reduce((s, p) => s + Number(p.amount), 0);
+    const totalPendingLorry = vehicleRows.reduce(
+      (s, v) => s + v.pendingToLorry,
+      0
+    );
     const totalRecCompany = filteredPayments
       .filter((p) => p.direction === 'from_company')
       .reduce((s, p) => s + Number(p.amount), 0);
+    const totalPendingCompany = companyRows.reduce(
+      (s, c) => s + c.pending,
+      0
+    );
     const cashTotal = filteredPayments
       .filter((p) => p.payment_mode === 'cash')
       .reduce((s, p) => s + Number(p.amount), 0);
@@ -355,11 +364,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
       totalHire,
       totalCommission,
       totalPaidLorry,
+      totalPendingLorry,
       totalRecCompany,
+      totalPendingCompany,
       cashTotal,
       digitalTotal,
     };
-  }, [filteredAdvices, filteredBills, filteredPayments]);
+  }, [filteredAdvices, filteredBills, filteredPayments, vehicleRows, companyRows]);
 
   const saveWorkbook = async (rows: Record<string, unknown>[], name: string) => {
     const wb = XLSX.utils.book_new();
@@ -618,64 +629,187 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNetworkError }) => {
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-bold uppercase text-slate-500">
-            Filtered Trips
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase text-slate-500">
+              Total Trips
+            </span>
+            <Truck className="w-5 h-5 text-navy-700" />
           </div>
           <div className="text-2xl font-extrabold text-navy-950 mt-1">
             {summary.totalTrips}
           </div>
-          <div className="text-xs text-slate-500 mt-1">
-            Hire: ₹{formatINR(summary.totalHire)}
+          <div className="text-xs text-slate-600 font-semibold mt-1">
+            Total Hire: ₹{formatINR(summary.totalHire)}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-bold uppercase text-slate-500">
-            Commission Earned
+        <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase text-emerald-800">
+              Commission Earned
+            </span>
+            <IndianRupee className="w-5 h-5 text-emerald-700" />
           </div>
           <div className="text-2xl font-extrabold text-emerald-700 mt-1">
             ₹{formatINR(summary.totalCommission)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">
+          <div className="text-xs text-emerald-800 mt-1">
             From {filteredBills.length} bill(s)
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-bold uppercase text-slate-500">
-            Paid to Lorry
+        <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase text-amber-800">
+              Paid to Lorry
+            </span>
+            <Truck className="w-5 h-5 text-amber-700" />
           </div>
           <div className="text-2xl font-extrabold text-amber-700 mt-1">
             ₹{formatINR(summary.totalPaidLorry)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">
-            Advance + Balance paid
+          <div className="text-xs text-red-700 font-bold mt-1">
+            Pending: ₹{formatINR(summary.totalPendingLorry)}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-bold uppercase text-slate-500">
-            Received from Company
+        <div className="bg-sky-50/70 rounded-xl border border-sky-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase text-navy-800">
+              From Companies
+            </span>
+            <Building2 className="w-5 h-5 text-navy-700" />
           </div>
           <div className="text-2xl font-extrabold text-navy-900 mt-1">
             ₹{formatINR(summary.totalRecCompany)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">
-            Party collections
+          <div className="text-xs text-red-700 font-bold mt-1">
+            Pending: ₹{formatINR(summary.totalPendingCompany)}
           </div>
         </div>
 
         <div className="bg-navy-50 rounded-xl border border-navy-200 p-4 shadow-sm">
           <div className="text-xs font-bold uppercase text-navy-700">
-            Cash vs Digital
+            Cash vs UPI/Bank
           </div>
-          <div className="text-sm font-bold text-navy-950 mt-1.5">
+          <div className="text-sm font-extrabold text-navy-950 mt-1.5">
             Cash: ₹{formatINR(summary.cashTotal)}
           </div>
-          <div className="text-sm font-bold text-navy-800">
+          <div className="text-sm font-extrabold text-sky-700">
             UPI/Bank: ₹{formatINR(summary.digitalTotal)}
           </div>
         </div>
+      </div>
+
+      {/* Visual Pie / Donut Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <DonutChart
+          title="Company Money (Received vs Pending)"
+          subtitle="Green = Money Came In • Red = Still to Collect"
+          centerLabel="Collected"
+          centerValue={`${
+            summary.totalRecCompany + summary.totalPendingCompany > 0
+              ? Math.round(
+                  (summary.totalRecCompany /
+                    (summary.totalRecCompany + summary.totalPendingCompany)) *
+                    100
+                )
+              : 0
+          }%`}
+          slices={[
+            {
+              label: 'Received',
+              value: summary.totalRecCompany,
+              color: '#16a34a',
+            },
+            {
+              label: 'Pending',
+              value: summary.totalPendingCompany,
+              color: '#dc2626',
+            },
+          ]}
+        />
+
+        <DonutChart
+          title="Lorry Payments (Paid vs Pending)"
+          subtitle="Orange = Paid to Driver • Red = Balance Pending"
+          centerLabel="Paid"
+          centerValue={`${
+            summary.totalPaidLorry + summary.totalPendingLorry > 0
+              ? Math.round(
+                  (summary.totalPaidLorry /
+                    (summary.totalPaidLorry + summary.totalPendingLorry)) *
+                    100
+                )
+              : 0
+          }%`}
+          slices={[
+            {
+              label: 'Paid to Lorry',
+              value: summary.totalPaidLorry,
+              color: '#d97706',
+            },
+            {
+              label: 'Pending to Lorry',
+              value: summary.totalPendingLorry,
+              color: '#dc2626',
+            },
+          ]}
+        />
+
+        <DonutChart
+          title="Payment Mode (Cash vs Bank/UPI)"
+          subtitle="Navy = Cash • Blue = UPI / Bank Transfer"
+          centerLabel="Total"
+          centerValue={`₹${formatINR(summary.cashTotal + summary.digitalTotal)}`}
+          slices={[
+            {
+              label: 'Cash',
+              value: summary.cashTotal,
+              color: '#16284c',
+            },
+            {
+              label: 'UPI / Bank',
+              value: summary.digitalTotal,
+              color: '#0284c7',
+            },
+          ]}
+        />
+      </div>
+
+      {/* Visual Bar Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <HorizontalBarChart
+          title="Top Companies (Received vs Pending)"
+          subtitle="Click any company bar to filter"
+          primaryColor="#16a34a"
+          primaryLabel="Received"
+          secondaryColor="#dc2626"
+          secondaryLabel="Pending"
+          onSelectLabel={(label) => setCompanyFilter(label)}
+          items={companyRows.map((c) => ({
+            label: c.company,
+            primaryValue: c.received,
+            secondaryValue: c.pending,
+            badge: `${c.trips} trip${c.trips === 1 ? '' : 's'}`,
+          }))}
+        />
+
+        <HorizontalBarChart
+          title="Top Vehicles (Paid vs Pending to Lorry)"
+          subtitle="Click any vehicle bar to filter"
+          primaryColor="#203866"
+          primaryLabel="Paid to Lorry"
+          secondaryColor="#d97706"
+          secondaryLabel="Pending to Lorry"
+          onSelectLabel={(label) => setVehicleFilter(label)}
+          items={vehicleRows.map((v) => ({
+            label: v.vehicleNo,
+            primaryValue: v.paidToLorry,
+            secondaryValue: v.pendingToLorry,
+            badge: `${v.trips} trip${v.trips === 1 ? '' : 's'}`,
+          }))}
+        />
       </div>
 
       {/* Tabs + Export Buttons */}
