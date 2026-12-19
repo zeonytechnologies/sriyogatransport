@@ -205,24 +205,28 @@ ipcMain.handle('backup:pick-and-read', async () => {
   return { folderPath, tables, counts };
 });
 
-// Print current window in A5 portrait
-ipcMain.handle('print:a5', async () => {
-  const win = BrowserWindow.getFocusedWindow() ?? mainWindow;
-  if (!win) return { success: false, error: 'No active window' };
+// Print current window in A5 portrait or A4 landscape (2-up)
+ipcMain.handle(
+  'print:a5',
+  async (_event, layout: 'a5' | 'a4-2up' = 'a5') => {
+    const win = BrowserWindow.getFocusedWindow() ?? mainWindow;
+    if (!win) return { success: false, error: 'No active window' };
 
-  return new Promise((resolve) => {
-    win.webContents.print(
-      {
-        silent: false,
-        printBackground: true,
-        pageSize: 'A5',
-      },
-      (success, failureReason) => {
-        resolve({ success, error: failureReason || null });
-      }
-    );
-  });
-});
+    return new Promise((resolve) => {
+      win.webContents.print(
+        {
+          silent: false,
+          printBackground: true,
+          pageSize: layout === 'a4-2up' ? 'A4' : 'A5',
+          landscape: layout === 'a4-2up',
+        },
+        (success, failureReason) => {
+          resolve({ success, error: failureReason || null });
+        }
+      );
+    });
+  }
+);
 
 // Save exported file (Excel or PDF bytes) with Save Dialog
 ipcMain.handle(

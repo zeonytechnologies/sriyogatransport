@@ -81,6 +81,10 @@ export const App: React.FC = () => {
     | { type: 'bill'; data: CommissionBill }
     | null
   >(null);
+  const [printLayout, setPrintLayout] = useState<'a5' | 'a4-2up'>('a4-2up');
+  const [secondPrintId, setSecondPrintId] = useState<string>('same');
+  const [recentAdvicesForPrint, setRecentAdvicesForPrint] = useState<LoadingAdvice[]>([]);
+  const [recentBillsForPrint, setRecentBillsForPrint] = useState<CommissionBill[]>([]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -148,9 +152,40 @@ export const App: React.FC = () => {
     setBackupRequired(false);
   };
 
+  const openPrintPreview = async (
+    target:
+      | { type: 'advice'; data: LoadingAdvice }
+      | { type: 'bill'; data: CommissionBill }
+  ) => {
+    setPrintTarget(target);
+    setSecondPrintId('same');
+    if (isSupabaseConfigured) {
+      try {
+        const supabase = getSupabaseClient();
+        if (target.type === 'bill') {
+          const { data } = await supabase
+            .from('commission_bills')
+            .select('*')
+            .order('bill_no', { ascending: false })
+            .limit(50);
+          if (data) setRecentBillsForPrint(data as CommissionBill[]);
+        } else {
+          const { data } = await supabase
+            .from('loading_advices')
+            .select('*')
+            .order('advice_no', { ascending: false })
+            .limit(50);
+          if (data) setRecentAdvicesForPrint(data as LoadingAdvice[]);
+        }
+      } catch {
+        // Fallback to duplicate-only if offline
+      }
+    }
+  };
+
   const handlePrintNow = async () => {
     if (window.electronAPI) {
-      await window.electronAPI.printA5();
+      await window.electronAPI.printA5(printLayout);
     } else {
       window.print();
     }
@@ -358,7 +393,7 @@ export const App: React.FC = () => {
               <LoadingAdvicePage
                 role={role}
                 settings={settings}
-                onPrintAdvice={(a) => setPrintTarget({ type: 'advice', data: a })}
+                onPrintAdvice={(a) => openPrintPreview({ type: 'advice', data: a })}
                 onCreateBillFromAdvice={(a) => {
                   setPrefillAdvice(a);
                   setPage('commission-bill');
@@ -372,7 +407,7 @@ export const App: React.FC = () => {
                 settings={settings}
                 prefillAdvice={prefillAdvice}
                 onClearPrefill={() => setPrefillAdvice(null)}
-                onPrintBill={(b) => setPrintTarget({ type: 'bill', data: b })}
+                onPrintBill={(b) => openPrintPreview({ type: 'bill', data: b })}
                 onNetworkError={setNetworkError}
               />
             )}
@@ -409,68 +444,221 @@ export const App: React.FC = () => {
         </div>
       </div>
 
-      {/* A5 Print Preview Modal */}
-      {printTarget && (
-        <div className="no-print fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-200 rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden">
-            <div className="bg-navy-900 text-white px-5 py-3 flex items-center justify-between">
-              <span className="font-bold text-lg">
-                A5 Print Preview —{' '}
-                {printTarget.type === 'advice'
-                  ? `Loading Advice #${printTarget.data.advice_no}`
-                  : `Commission Bill #${printTarget.data.bill_no}`}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handlePrintNow}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg font-bold flex items-center gap-1.5"
-                >
-                  <Printer className="w-4 h-4" />
-                  Print A5
-                </button>
-                <button
-                  onClick={() => setPrintTarget(null)}
-                  className="bg-navy-800 hover:bg-navy-700 p-1.5 rounded-lg"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            <div className="p-6 flex justify-center">
-              <div className="shadow-lg">
-                {printTarget.type === 'advice' ? (
-                  <LoadingAdviceA5Print
-                    advice={printTarget.data}
-                    settings={settings}
-                  />
-                ) : (
-                  <CommissionBillA5Print
-                    bill={printTarget.data}
-                    settings={settings}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Print Preview Modal */}
+      {printTarget && (() => {
+        const secondAdvice =
+          printTarget.type === 'advice'
+            ? secondPrintId === 'same'
+              ? printTarget.data
+              : recentAdvicesForPrint.find((a) => a.id === secondPrintId) ??
+                printTarget.data
+            : null;
+        const secondBill =
+          printTarget.type === 'bill'
+            ? secondPrintId === 'same'
+              ? printTarget.data
+              : recentBillsForPrint.find((b) => b.id === secondPrintId) ??
+                printTarget.data
+            : null;
 
-      {/* Actual A5 Print Target */}
-      {printTarget && (
-        <div className="print-only">
-          {printTarget.type === 'advice' ? (
-            <LoadingAdviceA5Print
-              advice={printTarget.data}
-              settings={settings}
-            />
-          ) : (
-            <CommissionBillA5Print
-              bill={printTarget.data}
-              settings={settings}
-            />
-          )}
-        </div>
-      )}
+        return (
+          <>
+            <style>{`
+              @media print {
+                @page {
+                  size: ${printLayout === 'a4-2up' ? 'A4 landscape' : 'A5 portrait'};
+                  margin: 4mm;
+                }
+              }
+            `}</style>
+
+            <div className="no-print fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+              <div
+                className={`bg-slate-200 rounded-xl shadow-2xl w-full overflow-hidden ${
+                  printLayout === 'a4-2up' ? 'max-w-6xl' : 'max-w-2xl'
+                }`}
+              >
+                <div className="bg-navy-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-bold text-lg">
+                    Print Preview —{' '}
+                    {printTarget.type === 'advice'
+                      ? `Loading Advice #${printTarget.data.advice_no}`
+                      : `Commission Bill #${printTarget.data.bill_no}`}
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="inline-flex rounded-lg bg-navy-800 p-0.5 text-sm">
+                      <button
+                        type="button"
+                        onClick={() => setPrintLayout('a5')}
+                        className={`px-3 py-1 rounded-md font-bold ${
+                          printLayout === 'a5'
+                            ? 'bg-white text-navy-900'
+                            : 'text-navy-200 hover:text-white'
+                        }`}
+                      >
+                        1 Bill (A5)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrintLayout('a4-2up')}
+                        className={`px-3 py-1 rounded-md font-bold ${
+                          printLayout === 'a4-2up'
+                            ? 'bg-white text-navy-900'
+                            : 'text-navy-200 hover:text-white'
+                        }`}
+                      >
+                        2 Bills on 1 Page (A4)
+                      </button>
+                    </div>
+
+                    {printLayout === 'a4-2up' && (
+                      <select
+                        value={secondPrintId}
+                        onChange={(e) => setSecondPrintId(e.target.value)}
+                        className="bg-white text-navy-950 rounded-lg px-3 py-1.5 text-sm font-bold outline-none"
+                        title="Select 2nd bill for right side"
+                      >
+                        <option value="same">
+                          Right Side: Duplicate (Same #
+                          {printTarget.type === 'advice'
+                            ? printTarget.data.advice_no
+                            : printTarget.data.bill_no}
+                          )
+                        </option>
+                        {printTarget.type === 'bill'
+                          ? recentBillsForPrint
+                              .filter((b) => b.id !== printTarget.data.id)
+                              .map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  Right Side: Bill #{b.bill_no} ({b.truck_no})
+                                </option>
+                              ))
+                          : recentAdvicesForPrint
+                              .filter((a) => a.id !== printTarget.data.id)
+                              .map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  Right Side: Memo #{a.advice_no} ({a.vehicle_no})
+                                </option>
+                              ))}
+                      </select>
+                    )}
+
+                    <button
+                      onClick={handlePrintNow}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg font-bold flex items-center gap-1.5"
+                    >
+                      <Printer className="w-4 h-4" />
+                      Print
+                    </button>
+                    <button
+                      onClick={() => setPrintTarget(null)}
+                      className="bg-navy-800 hover:bg-navy-700 p-1.5 rounded-lg"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-6 overflow-x-auto flex justify-center">
+                  {printLayout === 'a4-2up' ? (
+                    <div className="bg-white shadow-lg grid grid-cols-2 w-[289mm] shrink-0">
+                      <div className="border-r border-dashed border-slate-400 pr-2 flex justify-center items-start">
+                        {printTarget.type === 'advice' ? (
+                          <LoadingAdviceA5Print
+                            advice={printTarget.data}
+                            settings={settings}
+                          />
+                        ) : (
+                          <CommissionBillA5Print
+                            bill={printTarget.data}
+                            settings={settings}
+                          />
+                        )}
+                      </div>
+                      <div className="pl-2 flex justify-center items-start">
+                        {printTarget.type === 'advice' && secondAdvice ? (
+                          <LoadingAdviceA5Print
+                            advice={secondAdvice}
+                            settings={settings}
+                          />
+                        ) : (
+                          secondBill && (
+                            <CommissionBillA5Print
+                              bill={secondBill}
+                              settings={settings}
+                            />
+                          )
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="shadow-lg">
+                      {printTarget.type === 'advice' ? (
+                        <LoadingAdviceA5Print
+                          advice={printTarget.data}
+                          settings={settings}
+                        />
+                      ) : (
+                        <CommissionBillA5Print
+                          bill={printTarget.data}
+                          settings={settings}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Actual Print Target */}
+            <div className="print-only">
+              {printLayout === 'a4-2up' ? (
+                <div className="grid grid-cols-2 w-[289mm] mx-auto">
+                  <div className="border-r border-dashed border-slate-400 pr-2 flex justify-center items-start">
+                    {printTarget.type === 'advice' ? (
+                      <LoadingAdviceA5Print
+                        advice={printTarget.data}
+                        settings={settings}
+                      />
+                    ) : (
+                      <CommissionBillA5Print
+                        bill={printTarget.data}
+                        settings={settings}
+                      />
+                    )}
+                  </div>
+                  <div className="pl-2 flex justify-center items-start">
+                    {printTarget.type === 'advice' && secondAdvice ? (
+                      <LoadingAdviceA5Print
+                        advice={secondAdvice}
+                        settings={settings}
+                      />
+                    ) : (
+                      secondBill && (
+                        <CommissionBillA5Print
+                          bill={secondBill}
+                          settings={settings}
+                        />
+                      )
+                    )}
+                  </div>
+                </div>
+              ) : printTarget.type === 'advice' ? (
+                <LoadingAdviceA5Print
+                  advice={printTarget.data}
+                  settings={settings}
+                />
+              ) : (
+                <CommissionBillA5Print
+                  bill={printTarget.data}
+                  settings={settings}
+                />
+              )}
+            </div>
+          </>
+        );
+      })()}
     </>
   );
 };

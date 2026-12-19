@@ -62,7 +62,7 @@ export const LoadingAdviceA5Print: React.FC<{
   settings: Settings | null;
 }> = ({ advice, settings }) => {
   return (
-    <div className="w-[138mm] mx-auto bg-white text-black p-2 text-[11px] leading-snug font-sans">
+    <div className="w-full max-w-[138mm] mx-auto bg-white text-black p-2 text-[11px] leading-snug font-sans">
       <PrintHeader settings={settings} />
 
       <div className="flex items-center justify-between mb-2">
@@ -238,7 +238,7 @@ export const CommissionBillA5Print: React.FC<{
   settings: Settings | null;
 }> = ({ bill, settings }) => {
   return (
-    <div className="w-[138mm] mx-auto bg-white text-black p-2 text-[11px] leading-snug font-sans">
+    <div className="w-full max-w-[138mm] mx-auto bg-white text-black p-2 text-[11px] leading-snug font-sans">
       <PrintHeader settings={settings} />
 
       <div className="border border-navy-900">

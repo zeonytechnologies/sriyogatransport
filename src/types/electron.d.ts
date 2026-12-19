@@ -23,7 +23,7 @@ export interface ElectronAPI {
     expectedCounts: Record<string, number>;
   }) => Promise<BackupSaveResult>;
   pickAndReadBackup: () => Promise<BackupReadResult | null>;
-  printA5: () => Promise<{ success: boolean; error: string | null }>;
+  printA5: (layout?: 'a5' | 'a4-2up') => Promise<{ success: boolean; error: string | null }>;
   saveBytes: (payload: {
     defaultName: string;
     filters: { name: string; extensions: string[] }[];
