@@ -30,6 +30,23 @@ export function getSupabaseClient(): SupabaseClient {
   return supabase;
 }
 
+/**
+ * Non-persisting client used by Admin to create new user accounts via signUp()
+ * without overwriting the Admin's own active session.
+ */
+export function createEphemeralSupabaseClient(): SupabaseClient {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.');
+  }
+  return createClient(supabaseUrl!, supabaseAnonKey!, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
 export function isNetworkError(err: unknown): boolean {
   if (!navigator.onLine) return true;
   if (err instanceof Error) {

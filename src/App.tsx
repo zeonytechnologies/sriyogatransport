@@ -14,6 +14,8 @@ import {
   Plus,
   Wifi,
   WifiOff,
+  BarChart3,
+  UserCog,
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase';
@@ -33,6 +35,8 @@ import { ReceiptsPage } from './pages/ReceiptsPage';
 import { TripRegisterPage } from './pages/TripRegisterPage';
 import { MastersPage } from './pages/MastersPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { UserManagementPage } from './pages/UserManagementPage';
 import type {
   CommissionBill,
   LoadingAdvice,
@@ -47,7 +51,9 @@ type PageId =
   | 'payments'
   | 'receipts'
   | 'trip-register'
+  | 'reports'
   | 'masters'
+  | 'users'
   | 'settings';
 
 const PAGE_TITLES: Record<PageId, string> = {
@@ -57,8 +63,10 @@ const PAGE_TITLES: Record<PageId, string> = {
   payments: 'Payments Ledger',
   receipts: 'Receipt Tracking (5-Day Rule)',
   'trip-register': 'Trip Register',
+  reports: 'Reports & Analytics',
   masters: 'Parties, Vehicles & Drivers',
-  settings: 'Settings, Backup & Users',
+  users: 'User Management',
+  settings: 'Settings, Backup & Sequences',
 };
 
 export const App: React.FC = () => {
@@ -247,6 +255,11 @@ export const App: React.FC = () => {
           label: 'Receipt Tracking',
           icon: <Clock className="w-5 h-5" />,
         },
+        {
+          id: 'reports',
+          label: 'Reports & Analytics',
+          icon: <BarChart3 className="w-5 h-5" />,
+        },
       ],
     },
     {
@@ -257,6 +270,15 @@ export const App: React.FC = () => {
           label: 'Parties / Vehicles',
           icon: <Users className="w-5 h-5" />,
         },
+        ...(role === 'admin'
+          ? [
+              {
+                id: 'users' as PageId,
+                label: 'User Management',
+                icon: <UserCog className="w-5 h-5" />,
+              },
+            ]
+          : []),
         {
           id: 'settings',
           label: 'Settings & Backup',
@@ -428,8 +450,18 @@ export const App: React.FC = () => {
             {page === 'trip-register' && (
               <TripRegisterPage onNetworkError={setNetworkError} />
             )}
+            {page === 'reports' && (
+              <ReportsPage onNetworkError={setNetworkError} />
+            )}
             {page === 'masters' && (
               <MastersPage role={role} onNetworkError={setNetworkError} />
+            )}
+            {page === 'users' && (
+              <UserManagementPage
+                role={role}
+                currentUserId={profile?.id ?? null}
+                onNetworkError={setNetworkError}
+              />
             )}
             {page === 'settings' && (
               <SettingsPage
