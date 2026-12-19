@@ -89,7 +89,9 @@ export const App: React.FC = () => {
     | { type: 'bill'; data: CommissionBill }
     | null
   >(null);
-  const [printLayout, setPrintLayout] = useState<'a5' | 'a4-2up'>('a4-2up');
+  const [printLayout, setPrintLayout] = useState<
+    'a5' | 'a4-2up' | 'a4-2up-portrait'
+  >('a4-2up-portrait');
   const [secondPrintId, setSecondPrintId] = useState<string>('same');
   const [recentAdvicesForPrint, setRecentAdvicesForPrint] = useState<LoadingAdvice[]>([]);
   const [recentBillsForPrint, setRecentBillsForPrint] = useState<CommissionBill[]>([]);
@@ -493,24 +495,36 @@ export const App: React.FC = () => {
                 printTarget.data
             : null;
 
+        const is2Up = printLayout !== 'a5';
+        const pageSizeCss =
+          printLayout === 'a4-2up'
+            ? 'A4 landscape'
+            : printLayout === 'a4-2up-portrait'
+              ? 'A4 portrait'
+              : 'A5 portrait';
+
         return (
           <>
             <style>{`
               @media print {
                 @page {
-                  size: ${printLayout === 'a4-2up' ? 'A4 landscape' : 'A5 portrait'};
-                  margin: 4mm;
+                  size: ${pageSizeCss};
+                  margin: 0;
                 }
               }
             `}</style>
 
             <div className="no-print fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
               <div
-                className={`bg-slate-200 rounded-xl shadow-2xl w-full overflow-hidden ${
-                  printLayout === 'a4-2up' ? 'max-w-6xl' : 'max-w-2xl'
+                className={`bg-slate-200 rounded-xl shadow-2xl w-full overflow-hidden max-h-[95vh] flex flex-col ${
+                  printLayout === 'a4-2up'
+                    ? 'max-w-6xl'
+                    : printLayout === 'a4-2up-portrait'
+                      ? 'max-w-4xl'
+                      : 'max-w-2xl'
                 }`}
               >
-                <div className="bg-navy-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="bg-navy-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
                   <span className="font-bold text-lg">
                     Print Preview —{' '}
                     {printTarget.type === 'advice'
@@ -518,12 +532,34 @@ export const App: React.FC = () => {
                       : `Commission Bill #${printTarget.data.bill_no}`}
                   </span>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="inline-flex rounded-lg bg-navy-800 p-0.5 text-sm">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="inline-flex rounded-lg bg-navy-800 p-0.5 text-xs sm:text-sm">
+                      <button
+                        type="button"
+                        onClick={() => setPrintLayout('a4-2up-portrait')}
+                        className={`px-2.5 py-1 rounded-md font-bold ${
+                          printLayout === 'a4-2up-portrait'
+                            ? 'bg-white text-navy-900'
+                            : 'text-navy-200 hover:text-white'
+                        }`}
+                      >
+                        2 on 1 A4 (Top/Bottom)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrintLayout('a4-2up')}
+                        className={`px-2.5 py-1 rounded-md font-bold ${
+                          printLayout === 'a4-2up'
+                            ? 'bg-white text-navy-900'
+                            : 'text-navy-200 hover:text-white'
+                        }`}
+                      >
+                        2 on 1 A4 (Side/Side)
+                      </button>
                       <button
                         type="button"
                         onClick={() => setPrintLayout('a5')}
-                        className={`px-3 py-1 rounded-md font-bold ${
+                        className={`px-2.5 py-1 rounded-md font-bold ${
                           printLayout === 'a5'
                             ? 'bg-white text-navy-900'
                             : 'text-navy-200 hover:text-white'
@@ -531,28 +567,17 @@ export const App: React.FC = () => {
                       >
                         1 Bill (A5)
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setPrintLayout('a4-2up')}
-                        className={`px-3 py-1 rounded-md font-bold ${
-                          printLayout === 'a4-2up'
-                            ? 'bg-white text-navy-900'
-                            : 'text-navy-200 hover:text-white'
-                        }`}
-                      >
-                        2 Bills on 1 Page (A4)
-                      </button>
                     </div>
 
-                    {printLayout === 'a4-2up' && (
+                    {is2Up && (
                       <select
                         value={secondPrintId}
                         onChange={(e) => setSecondPrintId(e.target.value)}
                         className="bg-white text-navy-950 rounded-lg px-3 py-1.5 text-sm font-bold outline-none"
-                        title="Select 2nd bill for right side"
+                        title="Select 2nd bill"
                       >
                         <option value="same">
-                          Right Side: Duplicate (Same #
+                          2nd: Duplicate (Same #
                           {printTarget.type === 'advice'
                             ? printTarget.data.advice_no
                             : printTarget.data.bill_no}
@@ -563,14 +588,14 @@ export const App: React.FC = () => {
                               .filter((b) => b.id !== printTarget.data.id)
                               .map((b) => (
                                 <option key={b.id} value={b.id}>
-                                  Right Side: Bill #{b.bill_no} ({b.truck_no})
+                                  2nd: Bill #{b.bill_no} ({b.truck_no})
                                 </option>
                               ))
                           : recentAdvicesForPrint
                               .filter((a) => a.id !== printTarget.data.id)
                               .map((a) => (
                                 <option key={a.id} value={a.id}>
-                                  Right Side: Memo #{a.advice_no} ({a.vehicle_no})
+                                  2nd: Memo #{a.advice_no} ({a.vehicle_no})
                                 </option>
                               ))}
                       </select>
@@ -592,9 +617,44 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="p-6 overflow-x-auto flex justify-center">
-                  {printLayout === 'a4-2up' ? (
-                    <div className="bg-white shadow-lg grid grid-cols-2 w-[289mm] shrink-0">
+                <div className="p-6 overflow-auto flex justify-center">
+                  {printLayout === 'a4-2up-portrait' ? (
+                    <div className="bg-white shadow-lg w-[204mm] shrink-0 p-[4mm] flex flex-col justify-between min-h-[285mm]">
+                      <div className="border-b border-dashed border-slate-400 pb-3">
+                        {printTarget.type === 'advice' ? (
+                          <LoadingAdviceA5Print
+                            advice={printTarget.data}
+                            settings={settings}
+                            compact
+                          />
+                        ) : (
+                          <CommissionBillA5Print
+                            bill={printTarget.data}
+                            settings={settings}
+                            compact
+                          />
+                        )}
+                      </div>
+                      <div className="pt-3">
+                        {printTarget.type === 'advice' && secondAdvice ? (
+                          <LoadingAdviceA5Print
+                            advice={secondAdvice}
+                            settings={settings}
+                            compact
+                          />
+                        ) : (
+                          secondBill && (
+                            <CommissionBillA5Print
+                              bill={secondBill}
+                              settings={settings}
+                              compact
+                            />
+                          )
+                        )}
+                      </div>
+                    </div>
+                  ) : printLayout === 'a4-2up' ? (
+                    <div className="bg-white shadow-lg grid grid-cols-2 w-[289mm] shrink-0 p-[4mm]">
                       <div className="border-r border-dashed border-slate-400 pr-2 flex justify-center items-start">
                         {printTarget.type === 'advice' ? (
                           <LoadingAdviceA5Print
@@ -644,9 +704,44 @@ export const App: React.FC = () => {
             </div>
 
             {/* Actual Print Target */}
-            <div className="print-only">
-              {printLayout === 'a4-2up' ? (
-                <div className="grid grid-cols-2 w-[289mm] mx-auto">
+            <div className="print-only p-[5mm]">
+              {printLayout === 'a4-2up-portrait' ? (
+                <div className="w-[200mm] mx-auto flex flex-col justify-between h-[285mm]">
+                  <div className="border-b border-dashed border-slate-400 pb-2 flex-1 flex items-start">
+                    {printTarget.type === 'advice' ? (
+                      <LoadingAdviceA5Print
+                        advice={printTarget.data}
+                        settings={settings}
+                        compact
+                      />
+                    ) : (
+                      <CommissionBillA5Print
+                        bill={printTarget.data}
+                        settings={settings}
+                        compact
+                      />
+                    )}
+                  </div>
+                  <div className="pt-2 flex-1 flex items-start">
+                    {printTarget.type === 'advice' && secondAdvice ? (
+                      <LoadingAdviceA5Print
+                        advice={secondAdvice}
+                        settings={settings}
+                        compact
+                      />
+                    ) : (
+                      secondBill && (
+                        <CommissionBillA5Print
+                          bill={secondBill}
+                          settings={settings}
+                          compact
+                        />
+                      )
+                    )}
+                  </div>
+                </div>
+              ) : printLayout === 'a4-2up' ? (
+                <div className="grid grid-cols-2 w-[287mm] mx-auto">
                   <div className="border-r border-dashed border-slate-400 pr-2 flex justify-center items-start">
                     {printTarget.type === 'advice' ? (
                       <LoadingAdviceA5Print

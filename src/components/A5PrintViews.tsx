@@ -60,9 +60,16 @@ function PrintHeader({ settings }: { settings: Settings | null }) {
 export const LoadingAdviceA5Print: React.FC<{
   advice: LoadingAdvice;
   settings: Settings | null;
-}> = ({ advice, settings }) => {
+  compact?: boolean;
+}> = ({ advice, settings, compact = false }) => {
   return (
-    <div className="w-full max-w-[138mm] mx-auto bg-white text-black p-2 text-[11px] leading-snug font-sans">
+    <div
+      className={`w-full mx-auto bg-white text-black font-sans ${
+        compact
+          ? 'max-w-[196mm] px-3 py-1.5 text-[10px] leading-tight'
+          : 'max-w-[138mm] p-2 text-[11px] leading-snug'
+      }`}
+    >
       <PrintHeader settings={settings} />
 
       <div className="flex items-center justify-between mb-2">
@@ -236,9 +243,16 @@ export const LoadingAdviceA5Print: React.FC<{
 export const CommissionBillA5Print: React.FC<{
   bill: CommissionBill;
   settings: Settings | null;
-}> = ({ bill, settings }) => {
+  compact?: boolean;
+}> = ({ bill, settings, compact = false }) => {
   return (
-    <div className="w-full max-w-[138mm] mx-auto bg-white text-black p-2 text-[11px] leading-snug font-sans">
+    <div
+      className={`w-full mx-auto bg-white text-black font-sans ${
+        compact
+          ? 'max-w-[196mm] px-3 py-1.5 text-[10.5px] leading-tight'
+          : 'max-w-[138mm] p-2 text-[11px] leading-snug'
+      }`}
+    >
       <PrintHeader settings={settings} />
 
       <div className="border border-navy-900">

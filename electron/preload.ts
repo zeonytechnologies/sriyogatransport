@@ -7,7 +7,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     expectedCounts: Record<string, number>;
   }) => ipcRenderer.invoke('backup:save', payload),
   pickAndReadBackup: () => ipcRenderer.invoke('backup:pick-and-read'),
-  printA5: (layout?: 'a5' | 'a4-2up') => ipcRenderer.invoke('print:a5', layout),
+  printA5: (layout?: 'a5' | 'a4-2up' | 'a4-2up-portrait') =>
+    ipcRenderer.invoke('print:a5', layout),
   saveBytes: (payload: {
     defaultName: string;
     filters: { name: string; extensions: string[] }[];

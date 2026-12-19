@@ -205,10 +205,13 @@ ipcMain.handle('backup:pick-and-read', async () => {
   return { folderPath, tables, counts };
 });
 
-// Print current window in A5 portrait or A4 landscape (2-up)
+// Print current window in A5 portrait, A4 landscape (2-up side by side), or A4 portrait (2-up top & bottom)
 ipcMain.handle(
   'print:a5',
-  async (_event, layout: 'a5' | 'a4-2up' = 'a5') => {
+  async (
+    _event,
+    layout: 'a5' | 'a4-2up' | 'a4-2up-portrait' = 'a4-2up-portrait'
+  ) => {
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow;
     if (!win) return { success: false, error: 'No active window' };
 
@@ -217,7 +220,7 @@ ipcMain.handle(
         {
           silent: false,
           printBackground: true,
-          pageSize: layout === 'a4-2up' ? 'A4' : 'A5',
+          pageSize: layout === 'a5' ? 'A5' : 'A4',
           landscape: layout === 'a4-2up',
         },
         (success, failureReason) => {
