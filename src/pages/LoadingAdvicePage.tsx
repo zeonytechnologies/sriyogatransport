@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   AlertCircle,
   RotateCcw,
+  Plus,
+  X,
 } from 'lucide-react';
 import { getSupabaseClient, isNetworkError } from '../lib/supabase';
 import { calculateLoadingAdvice, formatINR } from '../lib/calculations';
@@ -73,6 +75,25 @@ export const LoadingAdvicePage: React.FC<LoadingAdvicePageProps> = ({
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [quickAdd, setQuickAdd] = useState<'party' | 'vehicle' | 'driver' | null>(null);
+  const [qaSaving, setQaSaving] = useState(false);
+  const [qaError, setQaError] = useState<string | null>(null);
+  const [qaParty, setQaParty] = useState({ name: '', place: '', phone: '', address: '' });
+  const [qaVehicle, setQaVehicle] = useState({
+    vehicle_no: '',
+    vehicle_type: '',
+    owner_name: '',
+    owner_phone: '',
+    engine_no: '',
+    chassis_no: '',
+  });
+  const [qaDriver, setQaDriver] = useState({
+    name: '',
+    place: '',
+    dl_no: '',
+    phone: '',
+  });
+
   const calc = calculateLoadingAdvice({
     hireFixed: parseFloat(form.hire_fixed) || 0,
     servicing: parseFloat(form.servicing) || 0,
@@ -115,6 +136,139 @@ export const LoadingAdvicePage: React.FC<LoadingAdvicePageProps> = ({
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'p') {
+          e.preventDefault();
+          setQaError(null);
+          setQuickAdd('party');
+        } else if (k === 'v') {
+          e.preventDefault();
+          setQaError(null);
+          setQuickAdd('vehicle');
+        } else if (k === 'd') {
+          e.preventDefault();
+          setQaError(null);
+          setQuickAdd('driver');
+        }
+      } else if (e.key === 'Escape' && quickAdd) {
+        setQuickAdd(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quickAdd]);
+
+  const handleQuickAddSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickAdd) return;
+    setQaError(null);
+
+    if (!navigator.onLine) {
+      setQaError('Internet is down! Connect to internet to save.');
+      return;
+    }
+
+    setQaSaving(true);
+    try {
+      const supabase = getSupabaseClient();
+      if (quickAdd === 'party') {
+        const { data, error } = await supabase
+          .from('parties')
+          .insert({
+            name: qaParty.name.trim(),
+            place: qaParty.place.trim(),
+            phone: qaParty.phone.trim(),
+            address: qaParty.address.trim(),
+          })
+          .select()
+          .single();
+        if (error) throw error;
+        const created = data as Party;
+        setParties((prev) =>
+          [...prev, created].sort((a, b) => a.name.localeCompare(b.name))
+        );
+        setForm((f) => ({
+          ...f,
+          party_id: created.id,
+          ms_name: created.name,
+          place: created.place || f.place,
+        }));
+        setQaParty({ name: '', place: '', phone: '', address: '' });
+      } else if (quickAdd === 'vehicle') {
+        const { data, error } = await supabase
+          .from('vehicles')
+          .insert({
+            vehicle_no: qaVehicle.vehicle_no.trim().toUpperCase(),
+            vehicle_type: qaVehicle.vehicle_type.trim(),
+            owner_name: qaVehicle.owner_name.trim(),
+            owner_phone: qaVehicle.owner_phone.trim(),
+            engine_no: qaVehicle.engine_no.trim(),
+            chassis_no: qaVehicle.chassis_no.trim(),
+          })
+          .select()
+          .single();
+        if (error) throw error;
+        const created = data as Vehicle;
+        setVehicles((prev) =>
+          [...prev, created].sort((a, b) =>
+            a.vehicle_no.localeCompare(b.vehicle_no)
+          )
+        );
+        setForm((f) => ({
+          ...f,
+          vehicle_id: created.id,
+          vehicle_no: created.vehicle_no,
+          weight_vehicle_type: created.vehicle_type || f.weight_vehicle_type,
+          owner_name: created.owner_name || f.owner_name,
+          phone: created.owner_phone || f.phone,
+          engine_no: created.engine_no || f.engine_no,
+          chassis_no: created.chassis_no || f.chassis_no,
+        }));
+        setQaVehicle({
+          vehicle_no: '',
+          vehicle_type: '',
+          owner_name: '',
+          owner_phone: '',
+          engine_no: '',
+          chassis_no: '',
+        });
+      } else if (quickAdd === 'driver') {
+        const { data, error } = await supabase
+          .from('drivers')
+          .insert({
+            name: qaDriver.name.trim(),
+            place: qaDriver.place.trim(),
+            dl_no: qaDriver.dl_no.trim(),
+            phone: qaDriver.phone.trim(),
+          })
+          .select()
+          .single();
+        if (error) throw error;
+        const created = data as Driver;
+        setDrivers((prev) =>
+          [...prev, created].sort((a, b) => a.name.localeCompare(b.name))
+        );
+        setForm((f) => ({
+          ...f,
+          driver_id: created.id,
+          driver_name: created.name,
+          driver_place: created.place || f.driver_place,
+          dl_no: created.dl_no || f.dl_no,
+          phone: created.phone || f.phone,
+        }));
+        setQaDriver({ name: '', place: '', dl_no: '', phone: '' });
+      }
+      setQuickAdd(null);
+    } catch (err) {
+      setQaError(err instanceof Error ? err.message : 'Failed to save.');
+    } finally {
+      setQaSaving(false);
+    }
+  };
 
   const handlePartySelect = (partyId: string) => {
     const p = parties.find((x) => x.id === partyId);
@@ -355,55 +509,111 @@ export const LoadingAdvicePage: React.FC<LoadingAdvicePageProps> = ({
         {/* Quick-fill master selectors */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-navy-50 p-4 rounded-lg border border-navy-100">
           <div>
-            <label className="block text-sm font-bold text-navy-900 mb-1">
-              Quick-fill Party (M/s)
-            </label>
-            <select
-              value={form.party_id}
-              onChange={(e) => handlePartySelect(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-base bg-white"
-            >
-              <option value="">-- Select Saved Party --</option>
-              {parties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} {p.place ? `(${p.place})` : ''}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-sm font-bold text-navy-900">
+                Quick-fill Party (M/s)
+              </label>
+              <span className="text-[11px] font-semibold text-navy-600">
+                Alt+P
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              <select
+                value={form.party_id}
+                onChange={(e) => handlePartySelect(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-base bg-white"
+              >
+                <option value="">-- Select Saved Party --</option>
+                {parties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} {p.place ? `(${p.place})` : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  setQaError(null);
+                  setQuickAdd('party');
+                }}
+                title="Add New Party (Alt+P)"
+                className="shrink-0 bg-navy-900 hover:bg-navy-800 text-white px-2.5 rounded-lg flex items-center justify-center shadow-sm"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            </div>
           </div>
+
           <div>
-            <label className="block text-sm font-bold text-navy-900 mb-1">
-              Quick-fill Vehicle
-            </label>
-            <select
-              value={form.vehicle_id}
-              onChange={(e) => handleVehicleSelect(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-base bg-white"
-            >
-              <option value="">-- Select Saved Vehicle --</option>
-              {vehicles.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.vehicle_no} {v.vehicle_type ? `(${v.vehicle_type})` : ''}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-sm font-bold text-navy-900">
+                Quick-fill Vehicle
+              </label>
+              <span className="text-[11px] font-semibold text-navy-600">
+                Alt+V
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              <select
+                value={form.vehicle_id}
+                onChange={(e) => handleVehicleSelect(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-base bg-white"
+              >
+                <option value="">-- Select Saved Vehicle --</option>
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.vehicle_no} {v.vehicle_type ? `(${v.vehicle_type})` : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  setQaError(null);
+                  setQuickAdd('vehicle');
+                }}
+                title="Add New Vehicle (Alt+V)"
+                className="shrink-0 bg-navy-900 hover:bg-navy-800 text-white px-2.5 rounded-lg flex items-center justify-center shadow-sm"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            </div>
           </div>
+
           <div>
-            <label className="block text-sm font-bold text-navy-900 mb-1">
-              Quick-fill Driver
-            </label>
-            <select
-              value={form.driver_id}
-              onChange={(e) => handleDriverSelect(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-base bg-white"
-            >
-              <option value="">-- Select Saved Driver --</option>
-              {drivers.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} {d.phone ? `(${d.phone})` : ''}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-sm font-bold text-navy-900">
+                Quick-fill Driver
+              </label>
+              <span className="text-[11px] font-semibold text-navy-600">
+                Alt+D
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              <select
+                value={form.driver_id}
+                onChange={(e) => handleDriverSelect(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-base bg-white"
+              >
+                <option value="">-- Select Saved Driver --</option>
+                {drivers.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} {d.phone ? `(${d.phone})` : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  setQaError(null);
+                  setQuickAdd('driver');
+                }}
+                title="Add New Driver (Alt+D)"
+                className="shrink-0 bg-navy-900 hover:bg-navy-800 text-white px-2.5 rounded-lg flex items-center justify-center shadow-sm"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -797,6 +1007,273 @@ export const LoadingAdvicePage: React.FC<LoadingAdvicePageProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Quick Add Party / Vehicle / Driver Modal */}
+      {quickAdd && (
+        <div className="fixed inset-0 z-50 bg-navy-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-navy-200 overflow-hidden">
+            <div className="bg-navy-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="font-bold text-lg capitalize">
+                Add New {quickAdd}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQuickAdd(null)}
+                className="p-1 rounded-lg hover:bg-navy-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleQuickAddSave}
+              onKeyDown={handleEnterToNextField}
+              className="p-5 space-y-3.5"
+            >
+              {qaError && (
+                <div className="bg-red-50 border border-red-300 text-red-900 px-3 py-2 rounded-lg text-sm font-bold">
+                  {qaError}
+                </div>
+              )}
+
+              {quickAdd === 'party' && (
+                <>
+                  <div>
+                    <label className="block text-sm font-bold text-navy-900 mb-1">
+                      Party / Transport Office Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      value={qaParty.name}
+                      onChange={(e) =>
+                        setQaParty({ ...qaParty, name: e.target.value })
+                      }
+                      placeholder="e.g. SVT - OTUS"
+                      className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-navy-900 mb-1">
+                      Place
+                    </label>
+                    <input
+                      type="text"
+                      value={qaParty.place}
+                      onChange={(e) =>
+                        setQaParty({ ...qaParty, place: e.target.value })
+                      }
+                      placeholder="e.g. Hosur"
+                      className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-navy-900 mb-1">
+                      Phone
+                    </label>
+                    <input
+                      type="text"
+                      value={qaParty.phone}
+                      onChange={(e) =>
+                        setQaParty({ ...qaParty, phone: e.target.value })
+                      }
+                      className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                    />
+                  </div>
+                </>
+              )}
+
+              {quickAdd === 'vehicle' && (
+                <>
+                  <div>
+                    <label className="block text-sm font-bold text-navy-900 mb-1">
+                      Vehicle No *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      value={qaVehicle.vehicle_no}
+                      onChange={(e) =>
+                        setQaVehicle({
+                          ...qaVehicle,
+                          vehicle_no: e.target.value.toUpperCase(),
+                        })
+                      }
+                      placeholder="e.g. TN 83 S 1014"
+                      className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base uppercase font-mono outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-bold text-navy-900 mb-1">
+                        Vehicle Type
+                      </label>
+                      <input
+                        type="text"
+                        value={qaVehicle.vehicle_type}
+                        onChange={(e) =>
+                          setQaVehicle({
+                            ...qaVehicle,
+                            vehicle_type: e.target.value,
+                          })
+                        }
+                        placeholder="Pickup / Lorry"
+                        className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-navy-900 mb-1">
+                        Owner Phone
+                      </label>
+                      <input
+                        type="text"
+                        value={qaVehicle.owner_phone}
+                        onChange={(e) =>
+                          setQaVehicle({
+                            ...qaVehicle,
+                            owner_phone: e.target.value,
+                          })
+                        }
+                        className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-navy-900 mb-1">
+                      Owner Name
+                    </label>
+                    <input
+                      type="text"
+                      value={qaVehicle.owner_name}
+                      onChange={(e) =>
+                        setQaVehicle({
+                          ...qaVehicle,
+                          owner_name: e.target.value,
+                        })
+                      }
+                      className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-bold text-navy-900 mb-1">
+                        Engine No
+                      </label>
+                      <input
+                        type="text"
+                        value={qaVehicle.engine_no}
+                        onChange={(e) =>
+                          setQaVehicle({
+                            ...qaVehicle,
+                            engine_no: e.target.value,
+                          })
+                        }
+                        className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-navy-900 mb-1">
+                        Chassis No
+                      </label>
+                      <input
+                        type="text"
+                        value={qaVehicle.chassis_no}
+                        onChange={(e) =>
+                          setQaVehicle({
+                            ...qaVehicle,
+                            chassis_no: e.target.value,
+                          })
+                        }
+                        className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {quickAdd === 'driver' && (
+                <>
+                  <div>
+                    <label className="block text-sm font-bold text-navy-900 mb-1">
+                      Driver Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      value={qaDriver.name}
+                      onChange={(e) =>
+                        setQaDriver({ ...qaDriver, name: e.target.value })
+                      }
+                      className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-navy-900 mb-1">
+                      Place (at)
+                    </label>
+                    <input
+                      type="text"
+                      value={qaDriver.place}
+                      onChange={(e) =>
+                        setQaDriver({ ...qaDriver, place: e.target.value })
+                      }
+                      className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-bold text-navy-900 mb-1">
+                        DL No
+                      </label>
+                      <input
+                        type="text"
+                        value={qaDriver.dl_no}
+                        onChange={(e) =>
+                          setQaDriver({ ...qaDriver, dl_no: e.target.value })
+                        }
+                        className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-navy-900 mb-1">
+                        Phone
+                      </label>
+                      <input
+                        type="text"
+                        value={qaDriver.phone}
+                        onChange={(e) =>
+                          setQaDriver({ ...qaDriver, phone: e.target.value })
+                        }
+                        className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickAdd(null)}
+                  className="border border-slate-300 text-slate-700 font-bold px-4 py-2 rounded-lg text-sm"
+                >
+                  Cancel (Esc)
+                </button>
+                <button
+                  type="submit"
+                  disabled={qaSaving}
+                  className="bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white font-bold px-5 py-2 rounded-lg text-sm shadow"
+                >
+                  {qaSaving ? 'Saving...' : 'Save & Auto-Fill'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

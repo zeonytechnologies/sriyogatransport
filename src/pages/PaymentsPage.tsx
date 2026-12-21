@@ -12,7 +12,7 @@ import {
   Check,
 } from 'lucide-react';
 import { getSupabaseClient, isNetworkError } from '../lib/supabase';
-import { formatINR, isReceiptOverdue } from '../lib/calculations';
+import { formatINR, isReceiptOverdue, round2 } from '../lib/calculations';
 import { handleEnterToNextField } from '../lib/enterNavigation';
 import type {
   CommissionBill,
@@ -49,6 +49,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   const overdueDays = settings?.receipt_overdue_days ?? 5;
   const [tab, setTab] = useState<PaymentDirection>('to_lorry');
   const [showSettled, setShowSettled] = useState(false);
+  const [vehicleFilter, setVehicleFilter] = useState('');
   const [search, setSearch] = useState('');
   const [historyFilter, setHistoryFilter] = useState<'all' | PaymentDirection>('all');
 
@@ -118,12 +119,14 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
       .filter((p) => p.lorry_payment_stage === 'balance')
       .reduce((s, p) => s + Number(p.amount), 0);
 
-    const advDue = Number(bill.total_advance || 0);
-    const advPending = Math.max(0, advDue - advPaid);
+    const advDue = round2(Number(bill.total_advance || 0));
+    const advDiff = round2(advDue - advPaid);
+    const advPending = advDiff > 0.01 ? advDiff : 0;
 
     const isForfeited = bill.receipt_status === 'forfeited_by_admin';
-    const balDue = isForfeited ? 0 : Number(bill.balance || 0);
-    const balPending = Math.max(0, balDue - balPaid);
+    const balDue = isForfeited ? 0 : round2(Number(bill.balance || 0));
+    const balDiff = round2(balDue - balPaid);
+    const balPending = balDiff > 0.01 ? balDiff : 0;
 
     return { advDue, advPaid, advPending, balDue, balPaid, balPending, isForfeited };
   };
@@ -133,9 +136,12 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
       (p) =>
         p.direction === 'from_company' && p.loading_advice_id === advice.id
     );
-    const paid = advPayments.reduce((s, p) => s + Number(p.amount), 0);
-    const totalDue = Number(advice.total || 0);
-    const pending = Math.max(0, totalDue - paid);
+    const paid = round2(
+      advPayments.reduce((s, p) => s + Number(p.amount), 0)
+    );
+    const totalDue = round2(Number(advice.total || 0));
+    const diff = round2(totalDue - paid);
+    const pending = diff > 0.01 ? diff : 0;
     return { totalDue, paid, pending };
   };
 
@@ -230,6 +236,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
       if (!data) throw new Error('Supabase did not confirm payment save.');
 
       onNetworkError(null);
+      setPayments((prev) => [data as Payment, ...prev]);
       setSavedMsg(
         `Confirmed: ₹${formatINR(numAmount)} recorded for ${modal.payeeLabel}.`
       );
@@ -260,12 +267,21 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
     }
   };
 
+  const vehicleOptions = useMemo(() => {
+    const set = new Set<string>();
+    bills.forEach((b) => b.truck_no && set.add(b.truck_no.toUpperCase()));
+    advices.forEach((a) => a.vehicle_no && set.add(a.vehicle_no.toUpperCase()));
+    return Array.from(set).sort();
+  }, [bills, advices]);
+
   const q = search.trim().toLowerCase();
 
   const visibleBills = bills.filter((b) => {
     const s = getBillStats(b);
     const hasPending = s.advPending > 0 || s.balPending > 0;
     if (!showSettled && !hasPending) return false;
+    if (vehicleFilter && b.truck_no.toUpperCase() !== vehicleFilter)
+      return false;
     if (!q) return true;
     return (
       String(b.bill_no).includes(q) ||
@@ -279,6 +295,8 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   const visibleAdvices = advices.filter((a) => {
     const s = getAdviceStats(a);
     if (!showSettled && s.pending <= 0) return false;
+    if (vehicleFilter && a.vehicle_no.toUpperCase() !== vehicleFilter)
+      return false;
     if (!q) return true;
     return (
       String(a.advice_no).includes(q) ||
@@ -291,6 +309,8 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
 
   const visibleHistory = payments.filter((p) => {
     if (historyFilter !== 'all' && p.direction !== historyFilter) return false;
+    if (vehicleFilter && p.vehicle_no.toUpperCase() !== vehicleFilter)
+      return false;
     if (!q) return true;
     return (
       p.party_or_payee_name.toLowerCase().includes(q) ||
@@ -396,7 +416,21 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 flex-1 justify-end">
-          <div className="relative min-w-[260px]">
+          <select
+            value={vehicleFilter}
+            onChange={(e) => setVehicleFilter(e.target.value)}
+            className="border-2 border-slate-200 focus:border-navy-800 rounded-lg px-3 py-2 text-base bg-white font-semibold outline-none"
+            title="Filter by Vehicle No"
+          >
+            <option value="">All Vehicles</option>
+            {vehicleOptions.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
             <input
               type="text"

@@ -9,6 +9,8 @@ import {
   UserX,
   Eye,
   EyeOff,
+  Edit3,
+  X,
 } from 'lucide-react';
 import {
   createEphemeralSupabaseClient,
@@ -41,6 +43,11 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const [editingUser, setEditingUser] = useState<Profile | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRole, setEditRole] = useState<UserRole>('staff');
+  const [editActive, setEditActive] = useState(true);
 
   const loadProfiles = async () => {
     try {
@@ -112,6 +119,41 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
       await loadProfiles();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to create user.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEditUser = (p: Profile) => {
+    setEditingUser(p);
+    setEditName(p.full_name);
+    setEditRole(p.role);
+    setEditActive(p.is_active);
+  };
+
+  const handleSaveEditUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser || role !== 'admin') return;
+    setMsg(null);
+    setErr(null);
+    setBusy(true);
+    try {
+      const supabase = getSupabaseClient();
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          full_name: editName.trim(),
+          role: editRole,
+          is_active:
+            editingUser.id === currentUserId ? true : editActive,
+        })
+        .eq('id', editingUser.id);
+      if (error) throw error;
+      setMsg(`Updated user "${editName.trim() || editingUser.email}"!`);
+      setEditingUser(null);
+      await loadProfiles();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to update user.');
     } finally {
       setBusy(false);
     }
@@ -358,6 +400,13 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-2">
                       <button
+                        onClick={() => openEditUser(p)}
+                        className="border border-slate-300 text-navy-900 hover:bg-slate-100 p-1.5 rounded-lg"
+                        title="Edit User"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
                         onClick={() => toggleRole(p)}
                         className="border border-navy-800 text-navy-900 hover:bg-navy-50 px-3 py-1 rounded-lg text-sm font-bold"
                       >
@@ -393,6 +442,94 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Edit User Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-navy-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-navy-200 overflow-hidden">
+            <div className="bg-navy-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="font-bold text-lg">Edit User</h3>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="p-1 rounded-lg hover:bg-navy-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={handleSaveEditUser}
+              onKeyDown={handleEnterToNextField}
+              className="p-5 space-y-4"
+            >
+              <div>
+                <label className="block text-sm font-bold text-slate-500 mb-1">
+                  Email
+                </label>
+                <input
+                  type="text"
+                  disabled
+                  value={editingUser.email}
+                  className="w-full bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 text-base text-slate-600"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-navy-900 mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-navy-900 mb-1">
+                  Role *
+                </label>
+                <select
+                  value={editRole}
+                  onChange={(e) => setEditRole(e.target.value as UserRole)}
+                  className="w-full border-2 border-slate-300 focus:border-navy-800 rounded-lg px-3 py-2 text-base bg-white outline-none"
+                >
+                  <option value="staff">Staff</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              {editingUser.id !== currentUserId && (
+                <label className="inline-flex items-center gap-2 text-sm font-bold text-navy-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editActive}
+                    onChange={(e) => setEditActive(e.target.checked)}
+                    className="w-4 h-4 accent-navy-900"
+                  />
+                  Account Active
+                </label>
+              )}
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="border border-slate-300 text-slate-700 font-bold px-4 py-2 rounded-lg text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white font-bold px-5 py-2 rounded-lg text-sm shadow"
+                >
+                  {busy ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
